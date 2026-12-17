@@ -1,0 +1,17 @@
+{
+  "name": "family-menu",
+  "version": "1.0.0",
+  "private": true,
+  "description": "家庭菜谱 PWA",
+  "scripts": {
+    "build:vendor": "esbuild scripts/vendor-entry.mjs --bundle --format=iife --minify --outfile=vendor/family-menu-libs.js"
+  },
+  "dependencies": {
+    "lan-link": "0.1.0",
+    "qrcode": "1.5.4",
+    "squish-image": "1.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

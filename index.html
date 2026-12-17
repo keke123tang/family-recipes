@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>家庭菜谱</title>
+  <meta name="description" content="记录家里拿手菜的离线菜谱本。">
+  <meta name="theme-color" content="#c05a37">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="家庭菜谱">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <!-- 第三方浏览器库（lan-link、squish-image、qrcode）打包成一个本地脚本，刷新和离线时也可用 -->
+  <script src="vendor/family-menu-libs.js" defer></script>
+  <!-- 脚本放在 body 末尾解析后执行（defer），因此可以安全地直接操作上面的元素 -->
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header class="site-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">🍅</span>
+        <div>
+          <h1>家庭菜谱</h1>
+          <p>把家里的拿手菜，一道一道记下来。</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="recipe-count" id="recipe-count" aria-live="polite">还没有菜谱</span>
+        <button class="btn btn-primary btn-add-recipe" id="open-add-recipe" type="button">＋ 添加菜谱</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- 局域网同步：发起方发送，加入方接收；当前为单向 -->
+      <section class="sync-panel" aria-labelledby="sync-heading">
+        <div class="sync-panel-copy">
+          <h2 id="sync-heading">局域网同步</h2>
+          <p>同一 Wi-Fi 下，通过扫码把本机菜谱传给另一台设备，不需要公网服务器。发起方发送，加入方接收。</p>
+        </div>
+        <div class="sync-panel-actions">
+          <button class="btn btn-ghost sync-button" id="sync-start" type="button">发起同步</button>
+          <button class="btn btn-ghost sync-button" id="sync-join" type="button">加入同步</button>
+        </div>
+      </section>
+
+      <!-- 页面主体先显示已有菜谱 -->
+      <section class="recipes-section" aria-labelledby="recipes-heading">
+        <div class="recipes-head">
+          <h2 id="recipes-heading">我的菜谱</h2>
+          <p class="hint recipes-hint" id="recipes-hint" aria-live="polite">新添加的排在前面</p>
+        </div>
+
+        <!-- 搜索：按菜名、食材、配料、标签、步骤、做饭心得过滤，输入时立即刷新列表 -->
+        <div class="search-box" role="search">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5"></circle>
+            <path d="m20 20-4.2-4.2"></path>
+          </svg>
+          <input
+            class="search-input"
+            id="recipe-search"
+            type="search"
+            placeholder="搜索食材、配料、菜名、标签或步骤"
+            aria-label="搜索菜谱"
+            autocomplete="off"
+          >
+          <button class="search-clear" id="clear-search" type="button" aria-label="清空搜索" hidden>×</button>
+        </div>
+
+        <div class="empty-state" id="empty-state">
+          <span class="empty-mark" id="empty-mark" aria-hidden="true">🍲</span>
+          <strong id="empty-title">还没有菜谱</strong>
+          <p id="empty-text">点「添加菜谱」，记下第一道菜。</p>
+          <button class="btn btn-ghost empty-action" id="empty-action" type="button">＋ 添加第一道菜</button>
+        </div>
+
+        <ul class="recipe-list" id="recipe-list" aria-label="已保存的菜谱"></ul>
+      </section>
+    </main>
+
+    <footer class="page-footer">
+      菜谱文字保存在浏览器 localStorage，图片保存在 IndexedDB；清除浏览器数据会一并删除。
+    </footer>
+  </div>
+
+  <!-- 保存 / 删除 / 记录次数后的简短提示 -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- 添加 / 编辑菜谱弹窗 -->
+  <dialog class="form-dialog" id="recipe-form-dialog" aria-labelledby="recipe-form-title">
+    <button class="icon-btn dialog-close" id="close-recipe-form" type="button" aria-label="关闭菜谱表单">×</button>
+    <div class="form-dialog-scroll">
+      <div class="form-dialog-head">
+        <h2 id="recipe-form-title">添加菜谱</h2>
+        <p class="form-dialog-subtitle">带 <span class="required">*</span> 的为必填项</p>
+      </div>
+
+      <form id="recipe-form" novalidate>
+        <!-- 菜名 -->
+        <div class="field">
+          <label for="recipe-name">菜名 <span class="required" aria-hidden="true">*</span></label>
+          <input
+            class="input input-name"
+            id="recipe-name"
+            name="name"
+            type="text"
+            placeholder="例如：番茄炒蛋"
+            autocomplete="off"
+            required
+          >
+        </div>
+
+        <!-- 食材：每一行由 app.js 动态生成，可添加、可删除 -->
+        <fieldset class="field-group">
+          <legend>食材 <span class="required" aria-hidden="true">*</span></legend>
+          <p class="hint">每行写一种主要食材的名称和用量；用不到的行留空即可。</p>
+          <div class="row-list" id="ingredient-list"></div>
+          <button class="btn btn-add" id="add-ingredient" type="button">＋ 添加食材</button>
+        </fieldset>
+
+        <!-- 配料：调味料、辅料等，选填，同样可以增删多行 -->
+        <fieldset class="field-group">
+          <legend>配料 <span class="optional">选填</span></legend>
+          <p class="hint">盐、糖、生抽、葱姜蒜等调味料或辅料；没有可以留空。</p>
+          <div class="row-list" id="seasoning-list"></div>
+          <button class="btn btn-add" id="add-seasoning" type="button">＋ 添加配料</button>
+        </fieldset>
+
+        <!-- 步骤：每一行由 app.js 动态生成，可添加、可删除 -->
+        <fieldset class="field-group">
+          <legend>步骤 <span class="required" aria-hidden="true">*</span></legend>
+          <p class="hint">按做菜顺序填写，可以添加多个步骤。</p>
+          <div class="row-list" id="step-list"></div>
+          <button class="btn btn-add" id="add-step" type="button">＋ 添加步骤</button>
+        </fieldset>
+
+        <!-- 做饭心得：选填，做这道菜时总结的小技巧，展示在展开区和详情弹窗 -->
+        <div class="field">
+          <label for="recipe-tips">做饭心得 <span class="optional">选填</span></label>
+          <textarea
+            class="input"
+            id="recipe-tips"
+            name="tips"
+            rows="3"
+            placeholder="比如：番茄先炒出汁会更香；鸡蛋用大火快炒更嫩。"
+          ></textarea>
+          <p class="hint">可以记下火候、替换食材、家人的口味偏好等小 tips。</p>
+        </div>
+
+        <!-- 标签：用逗号分隔，提交时由 app.js 转成数组 -->
+        <div class="field">
+          <label for="recipe-tags">标签 <span class="optional">选填</span></label>
+          <input
+            class="input"
+            id="recipe-tags"
+            name="tags"
+            type="text"
+            placeholder="例如：家常, 快手"
+            autocomplete="off"
+          >
+          <p class="hint">多个标签用逗号分隔，中文逗号或英文逗号都可以。</p>
+        </div>
+
+        <!-- 成品图：选填，app.js 会先把图片压缩成 Blob，再按菜谱 id 存入 IndexedDB -->
+        <div class="field">
+          <label for="recipe-image">成品图 <span class="optional">选填</span></label>
+          <input class="file-input" id="recipe-image" name="image" type="file" accept="image/*">
+          <p class="hint">支持 JPG、PNG、WebP 等图片，会自动压缩（长边不超过 1200px、质量 0.7）后存入浏览器 IndexedDB。</p>
+          <p class="hint image-status" id="image-status" aria-live="polite" hidden></p>
+          <p class="image-error" id="image-error" role="alert" hidden></p>
+          <div class="image-preview" id="image-preview" hidden>
+            <img id="image-preview-img" alt="所选成品图预览">
+            <button class="btn btn-ghost btn-small" id="remove-image" type="button">移除图片</button>
+          </div>
+        </div>
+
+        <div class="form-footer">
+          <p class="form-error" id="form-error" role="alert" hidden></p>
+          <div class="form-actions">
+            <button class="btn btn-ghost" id="cancel-recipe-form" type="button">取消</button>
+            <button class="btn btn-primary" type="submit">保存菜谱</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 菜谱详情：点开菜谱后，在这里查看做法和制作次数 -->
+  <dialog class="detail-dialog" id="recipe-detail" aria-label="菜谱详情">
+    <button class="icon-btn dialog-close" id="detail-close" type="button" aria-label="关闭菜谱详情">×</button>
+    <div class="detail-content" id="detail-content"></div>
+  </dialog>
+
+  <!-- 局域网同步弹窗：内容由 app.js 按「发起 / 加入」动态生成 -->
+  <dialog class="sync-dialog" id="sync-dialog" aria-labelledby="sync-title">
+    <button class="icon-btn dialog-close" id="sync-close" type="button" aria-label="关闭同步">×</button>
+    <div class="sync-content" id="sync-content"></div>
+  </dialog>
+
+  <!-- PWA：注册 Service Worker，让页面在离线时也能打开。
+       它只在 HTTPS 或 localhost 下注册；直接双击打开 file:// 时会自动跳过，不影响原有功能。 -->
+  <script>
+    (function () {
+      if (!('serviceWorker' in navigator)) return;
+
+      var isLocalhost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+      var isSupportedOrigin =
+        location.protocol === 'https:' || (location.protocol === 'http:' && isLocalhost);
+      if (!isSupportedOrigin) return;
+
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js').catch(function (error) {
+          console.error('Service Worker 注册失败：', error);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
